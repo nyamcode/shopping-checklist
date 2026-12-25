@@ -19,6 +19,7 @@
   button.who.on{background:#1565c0}
 </style></head><body>
 <h1>🛒 Checklist</h1>
+<input id="search" type="search" placeholder="Search…" autocomplete="off" style="width:100%;box-sizing:border-box;padding:12px;font-size:17px;border:1px solid #555;border-radius:10px;margin-bottom:10px;background:#222;color:#eee">
 <div class="chips" id="stores"></div>
 <div id="progress"></div>
 <ul id="list"></ul>
@@ -32,7 +33,7 @@ const params=new URLSearchParams(location.search);
 if(params.get('code')){code=params.get('code');localStorage.setItem('checklistCode',code);history.replaceState(null,'',location.pathname);}
 if(!code){code=prompt('Household checklist code')||'';localStorage.setItem('checklistCode',code);}
 let store=localStorage.getItem('checklistStore')||'';
-let items=[];
+let items=[];let lastStores=[];
 function queue(){try{return JSON.parse(localStorage.getItem('checklistQueue')||'[]')}catch{return[]}}
 function setQueue(q){localStorage.setItem('checklistQueue',JSON.stringify(q))}
 function enqueue(entry){
@@ -69,7 +70,7 @@ async function load(){
     $('status').textContent='Offline — showing last loaded list. '+err.message;
   }
 }
-function render(stores){
+function render(stores){lastStores=stores;
   const chips=['',...stores];
   $('stores').innerHTML='';
   for(const s of chips){
@@ -78,7 +79,7 @@ function render(stores){
     b.onclick=()=>{store=s;localStorage.setItem('checklistStore',s);render(stores)};
     $('stores').appendChild(b);
   }
-  const visible=items.filter(i=>!store||(i.store||'').split(',').map(x=>x.trim()).includes(store));
+  const q=($('search').value||'').trim().toLowerCase();const visible=items.filter(i=>(!store||(i.store||'').split(',').map(x=>x.trim()).includes(store))&&(!q||i.item.toLowerCase().includes(q)||(i.store||'').toLowerCase().includes(q)));
   const done=visible.filter(i=>i.active===0).length;
   $('progress').textContent=done+' of '+visible.length+' done'+(store?' at '+store:'');
   const ul=$('list');ul.innerHTML='';
@@ -98,6 +99,7 @@ function render(stores){
     ul.appendChild(li);
   }
 }
+$('search').oninput=()=>render(lastStores);
 window.addEventListener('online',async()=>{await syncQueue();load()});
 (async()=>{await syncQueue();load()})();
 </script></body></html>
