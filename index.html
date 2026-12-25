@@ -19,10 +19,6 @@
   button.who.on{background:#1565c0}
 </style></head><body>
 <h1>🛒 Checklist</h1>
-<div>
-  <button class="who" id="who-alex">Alex</button>
-  <button class="who" id="who-olga">Olga</button>
-</div>
 <div class="chips" id="stores"></div>
 <div id="progress"></div>
 <ul id="list"></ul>
@@ -35,7 +31,6 @@ let code=localStorage.getItem('checklistCode')||'';
 const params=new URLSearchParams(location.search);
 if(params.get('code')){code=params.get('code');localStorage.setItem('checklistCode',code);history.replaceState(null,'',location.pathname);}
 if(!code){code=prompt('Household checklist code')||'';localStorage.setItem('checklistCode',code);}
-let who=localStorage.getItem('checklistWho')||'alex';
 let store=localStorage.getItem('checklistStore')||'';
 let items=[];
 function queue(){try{return JSON.parse(localStorage.getItem('checklistQueue')||'[]')}catch{return[]}}
@@ -56,7 +51,7 @@ async function syncQueue(){
   const left=[];
   for(const e of q){
     try{
-      await api(base+'/checklist/items/'+e.itemId+'/'+e.action,{method:'POST',body:JSON.stringify({for:e.forHuman})});
+      await api(base+'/checklist/items/'+e.itemId+'/'+e.action,{method:'POST',body:JSON.stringify({})});
     }catch{left.push(e)}
   }
   setQueue(left);
@@ -75,8 +70,6 @@ async function load(){
   }
 }
 function render(stores){
-  $('who-alex').className='who'+(who==='alex'?' on':'');
-  $('who-olga').className='who'+(who==='olga'?' on':'');
   const chips=['',...stores];
   $('stores').innerHTML='';
   for(const s of chips){
@@ -98,15 +91,13 @@ function render(stores){
     li.onclick=async()=>{
       const action=item.active===1?'check-off':'uncheck';
       item.active=item.active===1?0:1; // optimistic, works offline
-      enqueue({itemId:item.id,action,forHuman:who,queuedAt:new Date().toISOString()});
+      enqueue({itemId:item.id,action,queuedAt:new Date().toISOString()});
       render(stores);
       await syncQueue();
     };
     ul.appendChild(li);
   }
 }
-$('who-alex').onclick=()=>{who='alex';localStorage.setItem('checklistWho',who);load()};
-$('who-olga').onclick=()=>{who='olga';localStorage.setItem('checklistWho',who);load()};
 window.addEventListener('online',async()=>{await syncQueue();load()});
 (async()=>{await syncQueue();load()})();
 </script></body></html>
