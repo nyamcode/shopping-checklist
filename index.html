@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopping checklist</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;padding:12px;background:#111;color:#eee}
+  h1{font-size:20px;margin:4px 0 10px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .chip{padding:10px 16px;border-radius:999px;border:1px solid #555;background:#222;color:#eee;font-size:16px}
+  .chip.on{background:#2e7d32;border-color:#2e7d32}
+  #progress{opacity:.8;margin-bottom:8px}
+  ul{list-style:none;padding:0;margin:0}
+  li{display:flex;align-items:center;gap:12px;padding:14px 10px;border-bottom:1px solid #333;font-size:19px;cursor:pointer}
+  li .box{font-size:28px;width:36px;text-align:center}
+  li .aisle{margin-left:auto;opacity:.75;font-size:16px;white-space:nowrap}
+  li.done{opacity:.45} li.done .name{text-decoration:line-through}
+  #status{margin-top:12px;opacity:.8}
+  button.who{padding:8px 14px;border-radius:999px;border:1px solid #555;background:#222;color:#eee}
+  button.who.on{background:#1565c0}
+</style></head><body>
+<h1>🛒 Checklist</h1>
+<div>
+  <button class="who" id="who-alex">Alex</button>
+  <button class="who" id="who-olga">Olga</button>
+</div>
+<div class="chips" id="stores"></div>
+<div id="progress"></div>
+<ul id="list"></ul>
+<div id="status"></div>
+<script>
+const $=id=>document.getElementById(id);
+// API lives next to this page: .../shopping/checklist -> .../shopping/checklist/items
+const base='https://cazkwnsfobxzotvqzwgh.supabase.co/functions/v1/shopping';
+let code=localStorage.getItem('checklistCode')||'';
+const params=new URLSearchParams(location.search);
+if(params.get('code')){code=params.get('code');localStorage.setItem('checklistCode',code);history.replaceState(null,'',location.pathname);}
+if(!code){code=prompt('Household checklist code')||'';localStorage.setItem('checklistCode',code);}
+let who=localStorage.getItem('checklistWho')||'alex';
+let store=localStorage.getItem('checklistStore')||'';
+let items=[];
+function queue(){try{return JSON.parse(localStorage.getItem('checklistQueue')||'[]')}catch{return[]}}
+function setQueue(q){localStorage.setItem('checklistQueue',JSON.stringify(q))}
+function enqueue(entry){
+  const q=queue();const i=q.findIndex(x=>x.itemId===entry.itemId);
+  if(i===-1)q.push(entry);else q[i]=entry;
+  setQueue(q);
+}
+async function api(path,opts={}){
+  const res=await fetch(path,{...opts,headers:{'content-type':'application/json','x-checklist-code':code,...(opts.headers||{})}});
+  if(res.status===401){localStorage.removeItem('checklistCode');throw new Error('Wrong code — reload to retry');}
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  return res.json();
+}
+async function syncQueue(){
+  const q=queue();if(!q.length)return;
+  const left=[];
+  for(const e of q){
+    try{
+      await api(base+'/checklist/items/'+e.itemId+'/'+e.action,{method:'POST',body:JSON.stringify({for:e.forHuman})});
+    }catch{left.push(e)}
+  }
+  setQueue(left);
+  $('status').textContent=left.length?('Offline: '+left.length+' check-off(s) queued'):'';
+}
+async function load(){
+  try{
+    const data=await api(base+'/checklist/items');
+    items=data.items;
+    localStorage.setItem('checklistItems',JSON.stringify(items));
+    render(data.stores);
+  }catch(err){
+    items=JSON.parse(localStorage.getItem('checklistItems')||'[]');
+    render([...new Set(items.flatMap(i=>(i.store||'').split(',').map(s=>s.trim()).filter(Boolean)))].sort());
+    $('status').textContent='Offline — showing last loaded list. '+err.message;
+  }
+}
+function render(stores){
+  $('who-alex').className='who'+(who==='alex'?' on':'');
+  $('who-olga').className='who'+(who==='olga'?' on':'');
+  const chips=['',...stores];
+  $('stores').innerHTML='';
+  for(const s of chips){
+    const b=document.createElement('button');
+    b.className='chip'+(store===s?' on':'');b.textContent=s||'All';
+    b.onclick=()=>{store=s;localStorage.setItem('checklistStore',s);render(stores)};
+    $('stores').appendChild(b);
+  }
+  const visible=items.filter(i=>!store||(i.store||'').split(',').map(x=>x.trim()).includes(store));
+  const done=visible.filter(i=>i.active===0).length;
+  $('progress').textContent=done+' of '+visible.length+' done'+(store?' at '+store:'');
+  const ul=$('list');ul.innerHTML='';
+  for(const item of visible){
+    const li=document.createElement('li');
+    if(item.active===0)li.className='done';
+    li.innerHTML='<span class="box">'+(item.active===0?'✓':'○')+'</span><span class="name"></span><span class="aisle"></span>';
+    li.querySelector('.name').textContent=item.item;
+    li.querySelector('.aisle').textContent=item.aisle||item.isle||'';
+    li.onclick=async()=>{
+      const action=item.active===1?'check-off':'uncheck';
+      item.active=item.active===1?0:1; // optimistic, works offline
+      enqueue({itemId:item.id,action,forHuman:who,queuedAt:new Date().toISOString()});
+      render(stores);
+      await syncQueue();
+    };
+    ul.appendChild(li);
+  }
+}
+$('who-alex').onclick=()=>{who='alex';localStorage.setItem('checklistWho',who);load()};
+$('who-olga').onclick=()=>{who='olga';localStorage.setItem('checklistWho',who);load()};
+window.addEventListener('online',async()=>{await syncQueue();load()});
+(async()=>{await syncQueue();load()})();
+</script></body></html>
